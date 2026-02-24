@@ -1,0 +1,32 @@
+services:
+  lifediarymap:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DIARY_PASSWORD: ${DIARY_PASSWORD}
+      SESSION_SECRET: ${SESSION_SECRET}
+      ORIGIN: ${ORIGIN:-http://localhost:3000}
+      DB_PATH: /app/data/diary.db
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      DEFAULT_THEME: ${DEFAULT_THEME:-terminal}
+    volumes:
+      - ./data:/app/data
+      - ./uploads:/app/uploads
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+  # Optional: self-hosted OSRM (uncomment and configure for production)
+  # osrm:
+  #   image: ghcr.io/project-osrm/osrm-backend:latest
+  #   volumes:
+  #     - ./osrm-data:/data
+  #   command: ["osrm-routed", "--algorithm", "mld", "/data/region.osrm"]
+  #   ports:
+  #     - "5000:5000"
