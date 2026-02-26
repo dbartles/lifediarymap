@@ -14,10 +14,12 @@
 
   let mapEl: HTMLDivElement;
   let map: import('leaflet').Map | null = null;
-  let markers: import('leaflet').Marker[] = [];
-  let routeLayers: import('leaflet').Layer[] = [];
+  // Sparse arrays indexed by entry index so markers[i] always matches entries[i]
+  let markers: (import('leaflet').Marker | null)[] = [];
+  let routeLayers: (import('leaflet').GeoJSON | null)[] = [];
   let tileLayer: import('leaflet').TileLayer | null = null;
   let L: typeof import('leaflet') | null = null;
+  let prevActiveIndex = -1;
 
   const TILES = {
     // CartoDB Positron (light gray) — CSS-inverted + hue-rotated green by the tile-pane filter
@@ -38,62 +40,90 @@
     return TILES[themeStore.current] ?? TILES.terminal;
   }
 
-  function clearLayers() {
-    if (!map || !L) return;
-    for (const m of markers) m.remove();
-    for (const r of routeLayers) r.remove();
-    markers = [];
-    routeLayers = [];
+  // Update styling for a single entry without rebuilding anything else
+  function updateEntryStyle(idx: number, isActive: boolean) {
+    if (!L || idx < 0 || idx >= entries.length) return;
+    const entry = entries[idx];
+    const marker = markers[idx];
+    const route = routeLayers[idx];
+    if (!entry) return;
+
+    if (marker) {
+      marker.setIcon(createMarkerIcon(L, entry.category, isActive));
+    }
+
+    if (route) {
+      const cat = CATEGORIES[entry.category] ?? CATEGORIES.other;
+      const style = routeStyle(entry.travel_mode, cat.color);
+      route.setStyle({
+        ...style,
+        opacity: isActive ? 1.0 : 0.45,
+        weight:  isActive ? (style.weight ?? 3) + 1 : style.weight,
+      });
+    }
   }
 
+  // Build all markers and route layers once. Called only in onMount.
   function buildMap() {
     if (!map || !L) return;
-    clearLayers();
+
+    // Clear existing layers
+    for (const m of markers) { if (m) m.remove(); }
+    for (const r of routeLayers) { if (r) r.remove(); }
+    markers = new Array(entries.length).fill(null);
+    routeLayers = new Array(entries.length).fill(null);
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (entry.lat === null || entry.lon === null) continue;
 
       const isActive = mapSync.activeIndex === i;
-      const cat = CATEGORIES[entry.category] ?? CATEGORIES.other;
-
-      // Marker at origin
       const icon = createMarkerIcon(L!, entry.category, isActive);
       const marker = L.marker([entry.lat, entry.lon], { icon });
       marker.on('click', () => setActiveFromMap(i));
       marker.bindTooltip(entry.title, { direction: 'top', offset: [0, -12], className: 'ldm-tooltip' });
       marker.addTo(map!);
-      markers.push(marker);
+      markers[i] = marker;
 
       // Route line for trips
       if (entry.route_geometry && entry.type === 'trip') {
         try {
           const geom = JSON.parse(entry.route_geometry);
+          const cat = CATEGORIES[entry.category] ?? CATEGORIES.other;
           const style = routeStyle(entry.travel_mode, cat.color);
           const layer = L.geoJSON(geom, {
             style: () => ({
               ...style,
-              opacity:  isActive ? 1.0 : 0.45,
-              weight:   isActive ? (style.weight ?? 3) + 1 : style.weight,
+              opacity: isActive ? 1.0 : 0.45,
+              weight:  isActive ? (style.weight ?? 3) + 1 : style.weight,
             }),
           });
           layer.on('click', () => setActiveFromMap(i));
           layer.addTo(map!);
-          routeLayers.push(layer);
+          routeLayers[i] = layer;
         } catch {
           // invalid geometry, skip
         }
       }
     }
+
+    prevActiveIndex = mapSync.activeIndex;
   }
 
-  // React to active-index changes: fly the map and rebuild layer styles
+  // React to active-index changes: fly the map and update ONLY the two affected entries' styles
   $effect(() => {
     const idx = mapSync.activeIndex;
     if (!map || !L || idx < 0) return;
 
     const entry = entries[idx];
     if (!entry || entry.lat === null || entry.lon === null) return;
+
+    // Deactivate previous entry
+    if (prevActiveIndex !== idx) {
+      updateEntryStyle(prevActiveIndex, false);
+      updateEntryStyle(idx, true);
+      prevActiveIndex = idx;
+    }
 
     // Fly to the midpoint of a trip, or origin for a point
     let targetLat = entry.lat;
@@ -107,8 +137,6 @@
       duration: 1.4,
       easeLinearity: 0.2,
     });
-
-    buildMap(); // refreshes active/inactive styling on all markers + routes
   });
 
   // Swap tile layer when theme changes
@@ -142,11 +170,14 @@
 
     buildMap();
 
+    // Force Leaflet to re-measure the container after CSS layout settles
+    map.invalidateSize();
+
     // Fit view to entries with coordinates if any
     const withCoords = entries.filter(e => e.lat !== null && e.lon !== null);
     if (withCoords.length > 0 && mapSync.activeIndex < 0) {
       const bounds = L.latLngBounds(withCoords.map(e => [e.lat!, e.lon!] as [number, number]));
-      map.fitBounds(bounds, { padding: [60, 60], maxZoom: 10 });
+      map.fitBounds(bounds, { padding: [60, 60], maxZoom: 8 });
     }
   });
 

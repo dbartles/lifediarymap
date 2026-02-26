@@ -201,9 +201,15 @@ label { font-size: 11px; color: var(--color-text-dim); text-transform: uppercase
 
 /* ─── App layout ─── */
 .app-shell {
-  display: grid;
-  grid-template-rows: var(--header-height) 1fr;
+  display: flex;
+  flex-direction: column;
   height: 100vh;
+  overflow: hidden;
+}
+
+.app-shell > main {
+  flex: 1;
+  min-height: 0;    /* prevents flex child expanding beyond its share */
   overflow: hidden;
 }
 .app-header {
@@ -230,6 +236,7 @@ label { font-size: 11px; color: var(--color-text-dim); text-transform: uppercase
 .app-body {
   display: grid;
   grid-template-columns: var(--timeline-width) 1fr;
+  height: 100%;      /* fill the <main> grid row so children can constrain properly */
   overflow: hidden;
 }
 
