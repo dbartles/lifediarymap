@@ -13,3 +13,4 @@ uploads/images/*
 !uploads/images/.gitkeep
 *.csv
 .claude/
+testdata/
